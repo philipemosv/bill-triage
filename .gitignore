@@ -1,0 +1,33 @@
+# Local working notes (Portuguese, not part of the repo)
+PROMPT.md
+
+# Build output
+bin/
+obj/
+out/
+publish/
+TestResults/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Secrets and publish credentials — never commit
+.env
+.env.*
+!.env.example
+*.local.json
+secrets.json
+*.pfx
+*.pem
+*.key
+*.snk
+*.publishsettings
+**/Properties/PublishProfiles/
+.azure/
+
+# OS
+.DS_Store
