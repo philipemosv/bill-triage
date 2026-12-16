@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+.git/
+tests/
+*.md
+.env
+.env.*
+**/*.local.json
+**/secrets.json
+**/*.pfx
+**/*.pem
+**/*.key
