@@ -50,3 +50,37 @@ Azure subscription: free account ("Azure subscription 1"), region `eastus2`.
   USD 0.167/day; Log Analytics within the 5 GB/month free allowance.
 - Teardown: `az group delete -n rg-billtriage` (the budget lives on the
   subscription and is deleted separately).
+
+## Step 2 — 2026-12-17
+
+- **Region change**: `eastus2` and `eastus` both refused new Azure SQL servers
+  ("RegionDoesNotAllowProvisioning"), so the database lives in **centralus**
+  while the API stays in eastus2 (cross-region, a few ms per query).
+- **Provider registered**: Microsoft.Sql.
+- **SQL server** `sql-billtriage-05ded3` (centralus): Microsoft Entra-only
+  authentication (no SQL logins exist), TLS 1.2 minimum, Entra admin = the
+  owner's account.
+- **Database** `billtriage`: free offer (`useFreeLimit` = true), General Purpose
+  serverless Gen5, 32 GB max, behavior at monthly limit = **AutoPause** (no
+  charges), local backup redundancy.
+- **Firewall**: owner's IP (`dev-machine`) and "Allow Azure services"
+  (0.0.0.0). The latter opens the network path to any Azure-hosted client;
+  access is still gated by Entra auth.
+- **Scripts** (`db/`), applied with `dotnet run db/apply.cs` (Entra auth via the
+  owner's `az login`; sqlcmd was not used): schema, deterministic seed
+  (Dec 2025 – Nov 2026: 193 bills, 178 payments, 6 case notes) and a database
+  user for the Container App's managed identity with `db_datareader` only.
+  Re-running is safe: schema is idempotent and the seed skips when data exists.
+- **API** image `billtriage-api:651e70c`, revision `ca-billtriage-api--0000006`:
+  - `GET /units/{id}/bills`, `GET /bills/{id}` (Dapper, hand-written SQL).
+  - All endpoints except `/health` require `X-Api-Key`. The key was generated
+    and set by the owner (Container Apps secret `api-key` → env
+    `Api__Key=secretref:api-key`; locally in user-secrets). Never in the repo.
+  - App connects to SQL with its system-assigned managed identity
+    (`Authentication=Active Directory Default`).
+- **Verified on Azure**: `/health` Healthy; no key → 401; with key → unit 2's
+  24 bills (first call 8.7 s while the paused database resumed); bill 193
+  with its payment; unknown unit → 404.
+- **Known gaps**: dates are serialized as `DateTime` (`...T00:00:00`) because
+  Dapper could not map SQL `DATE` to `DateOnly` in the record constructor; no
+  automated test for the authorized path (it needs the database).
