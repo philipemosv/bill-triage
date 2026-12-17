@@ -42,6 +42,10 @@ public sealed class TriageAgent(IChatClient chat, AgentTools tools, BillsDb db, 
           system computes any credit amount itself.
         - A flag is a suspicion, not a verdict. Repeated amounts can be legitimate (for example
           a minimum tariff), and a high bill can be correct (water really used).
+        - A duplicate is the same invoice number billed twice. Bills with different invoice
+          numbers are separate charges, even when the amounts match; judge each on its own.
+        - Propose "credit" only when the tools show payments above the bill amount. A
+          duplicate copy that has not been paid yet is "hold" (do not pay it), not "credit".
         - Compare with the building and look at past case notes when they can change the answer.
         - You may call at most 8 tools in total. Then answer.
         Final answer: a JSON object with "action" (one of release, hold, credit),
