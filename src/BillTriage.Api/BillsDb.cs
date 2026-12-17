@@ -66,4 +66,17 @@ public sealed class BillsDb(IConfiguration config)
         var payments = (await results.ReadAsync<Payment>()).AsList();
         return new BillWithPayments(bill, payments);
     }
+
+    // Money math stays in C#: what was paid for this invoice beyond one bill amount.
+    public async Task<decimal> GetOverpaidAmountAsync(Bill bill)
+    {
+        await using var conn = Open();
+        var paid = await conn.ExecuteScalarAsync<decimal>("""
+            SELECT COALESCE(SUM(p.Amount), 0)
+            FROM dbo.Payments p JOIN dbo.Bills b ON b.Id = p.BillId
+            WHERE b.UnitId = @UnitId AND b.Utility = @Utility
+              AND b.PeriodMonth = @PeriodMonth AND b.InvoiceNumber = @InvoiceNumber
+            """, new { bill.UnitId, bill.Utility, bill.PeriodMonth, bill.InvoiceNumber });
+        return Math.Max(0, paid - bill.Amount);
+    }
 }

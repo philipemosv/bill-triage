@@ -13,6 +13,7 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Ad
 builder.Services.AddSingleton<BillsDb>();
 builder.Services.AddSingleton<AgentTools>();
 builder.Services.AddScoped<TriageAgent>();
+builder.Services.AddSingleton<ApprovalsDb>();
 
 // Model provider. Any OpenAI-compatible API (DeepSeek, OpenAI, ...) works by changing
 // AI:Endpoint and AI:Model in configuration; AI:ApiKey is a secret set outside the repo.
@@ -80,13 +81,36 @@ app.MapGet("/flags", async (string? month, BillsDb db) =>
 });
 
 // Runs the agent on one bill. Read-only: it returns a proposal and writes nothing.
-app.MapPost("/bills/{id:int}/triage", async (int id, TriageAgent agent, CancellationToken ct) =>
+app.MapPost("/bills/{id:int}/triage", async (int id, TriageAgent agent, ApprovalsDb approvals, CancellationToken ct) =>
 {
     if (string.IsNullOrEmpty(config["AI:ApiKey"]))
         return Results.Problem("Model API key is not configured on the server.", statusCode: 503);
     var run = await agent.RunAsync(id, ct);
     if (run is null) return Results.NotFound();
-    return run.Flags.Count == 0 ? Results.UnprocessableEntity(run) : Results.Ok(run);
+    if (run.Flags.Count == 0 || !run.Valid) return Results.UnprocessableEntity(run);
+    // Only validated proposals are stored, so only they can be approved.
+    var proposalId = await approvals.SaveProposalAsync(run, config["AI:Model"]!);
+    return Results.Ok(new { proposalId, run });
 }).RequireRateLimiting("model");
+
+// Human in the loop: list proposals, then approve or reject each one exactly once.
+app.MapGet("/proposals", async (string? status, ApprovalsDb approvals) =>
+    status is null or "pending" or "decided" or "all"
+        ? Results.Ok(await approvals.GetProposalsAsync(status ?? "pending"))
+        : Results.BadRequest("status must be pending, decided or all"));
+
+app.MapPost("/proposals/{id:int}/decision", async (int id, ProposalDecisionRequest request, ApprovalsDb approvals) =>
+{
+    var result = await approvals.DecideAsync(id, request);
+    return result.Outcome switch
+    {
+        DecisionOutcome.Recorded => Results.Ok(result),
+        DecisionOutcome.ProposalNotFound => Results.NotFound(),
+        DecisionOutcome.AlreadyDecided => Results.Conflict(result),
+        _ => Results.BadRequest(result),
+    };
+});
+
+app.MapGet("/ledger", async (ApprovalsDb approvals) => await approvals.GetLedgerAsync());
 
 app.Run();

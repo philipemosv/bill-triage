@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.Json;
-using Dapper;
 using Microsoft.Extensions.AI;
 
 namespace BillTriage.Api;
@@ -107,9 +106,11 @@ public sealed class TriageAgent(IChatClient chat, AgentTools tools, BillsDb db, 
                 errors.Add($"Action '{proposal.Action}' is not one of: {string.Join(", ", AllowedActions)}.");
             if (string.IsNullOrWhiteSpace(proposal.Explanation))
                 errors.Add("Explanation is empty.");
+            else if (proposal.Explanation.Length > 2000)
+                errors.Add("Explanation is longer than 2000 characters.");
             if (proposal.Action == "credit")
             {
-                credit = await OverpaidAmountAsync(bill);
+                credit = await db.GetOverpaidAmountAsync(bill);
                 if (credit <= 0) errors.Add("Credit proposed, but the payments show no overpayment for this bill.");
             }
         }
@@ -121,19 +122,6 @@ public sealed class TriageAgent(IChatClient chat, AgentTools tools, BillsDb db, 
             "Triage bill {BillId}: action={Action} valid={Valid} toolCalls={ToolCalls} inputTokens={InputTokens} outputTokens={OutputTokens} ms={Ms}",
             billId, proposal?.Action, run.Valid, calls.Count, run.InputTokens, run.OutputTokens, run.DurationMs);
         return run;
-    }
-
-    // Money math stays in code: what was paid for this invoice beyond one bill amount.
-    private async Task<decimal> OverpaidAmountAsync(Bill bill)
-    {
-        await using var conn = db.Open();
-        var paid = await conn.ExecuteScalarAsync<decimal>("""
-            SELECT COALESCE(SUM(p.Amount), 0)
-            FROM dbo.Payments p JOIN dbo.Bills b ON b.Id = p.BillId
-            WHERE b.UnitId = @UnitId AND b.Utility = @Utility
-              AND b.PeriodMonth = @PeriodMonth AND b.InvoiceNumber = @InvoiceNumber
-            """, new { bill.UnitId, bill.Utility, bill.PeriodMonth, bill.InvoiceNumber });
-        return Math.Max(0, paid - bill.Amount);
     }
 
     private AIFunction Track(AIFunction function, List<ToolCallRecord> calls) => new TrackedFunction(function, calls, log);
