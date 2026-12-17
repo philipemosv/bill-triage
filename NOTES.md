@@ -121,3 +121,36 @@ Azure subscription: free account ("Azure subscription 1"), region `eastus2`.
   deterministic: the same bill can get a different tool path between runs.
   13 automated tests (rules, auth, rate limit); the agent itself is tested
   only by hand so far (eval cases are step 6).
+
+## Step 4 — 2026-12-17
+
+- **Schema** `db/004_approval_ledger.sql` applied: `Proposals`, `Decisions`
+  (unique per proposal), `LedgerEntries` (unique `IdempotencyKey`).
+- **Permissions** for the API identity, verified with `EXECUTE AS USER`:
+  SELECT everywhere; INSERT on the three new tables only; UPDATE/DELETE on
+  them and any write to `Bills` denied (error 229). Append-only is enforced by
+  the database.
+- **Flow**: `POST /bills/{id}/triage` stores validated proposals and returns
+  `proposalId`; `GET /proposals?status=pending|decided|all`;
+  `POST /proposals/{id}/decision` (`approve`/`reject`, `decidedBy`, `note`);
+  `GET /ledger`. An approved credit posts one ledger entry in the same
+  transaction as the decision. Release/hold approvals record the decision
+  only (no money moves).
+- **Idempotency key** = the adjustment, not the request:
+  `credit:unit-{unit}:{utility}:{yyyy-MM}:{invoice}`. The unique index makes
+  the database refuse a second credit for the same invoice; the API then
+  returns the existing entry with `ledgerAlreadyPosted: true`.
+- **Stale amount guard**: approval is refused if the credit recomputed from
+  current payments differs from the amount the human saw.
+- **Image** `billtriage-api:e0f8933`, revision `ca-billtriage-api--0000008`.
+- **Verified locally**: approve credit on bill 193 → 1 entry (159.20); same
+  proposal again → 409; approve the other copy (bill 181) → decision recorded,
+  `ledgerAlreadyPosted: true`, still 1 entry; invalid decision → 400.
+- **Verified on Azure** (managed identity, restricted permissions): triage 180
+  → release, approved, no ledger entry; triage 193 → credit 159.20, approved,
+  `ledgerAlreadyPosted: true`; ledger still has exactly 1 entry.
+- **Known gaps**: `decidedBy` is free text (no user login; production would
+  use Entra ID); credit and bill are read just before the transaction (small
+  race with a payment arriving in between); reversals are not implemented
+  yet (they would be new rows); no automated tests for this path (it needs
+  the database).
