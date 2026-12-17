@@ -154,3 +154,37 @@ Azure subscription: free account ("Azure subscription 1"), region `eastus2`.
   race with a payment arriving in between); reversals are not implemented
   yet (they would be new rows); no automated tests for this path (it needs
   the database).
+
+## Step 5 — 2026-12-17
+
+- **Application Insights** `appi-billtriage` (eastus2), workspace-based on the
+  existing Log Analytics workspace, which now has a **0.1 GB/day cap**. Pricing
+  checked: first 5 GB/month per billing account free, 90-day retention free.
+- **Code**: `Azure.Monitor.OpenTelemetry.AspNetCore` 1.6.0, enabled only when
+  `APPLICATIONINSIGHTS_CONNECTION_STRING` is set (Container Apps secret
+  `appinsights-cs`). Sends requests, SQL/HTTP dependencies (DeepSeek calls,
+  managed identity token) and ILogger logs. Sampling set to 100%: the distro
+  default (5 traces/s, logs dropped when their trace is not sampled) lost the
+  tool-call logs in the first deployment.
+- **GitHub**: public repo `philipemosv/bill-triage`. Workflow
+  `.github/workflows/ci-cd.yml`: build + test on every push and pull request;
+  on push to `main` also build the image, push to ACR, update the container app
+  and smoke-test `/health`.
+- **Azure login from GitHub without secrets**: managed identity
+  `id-billtriage-github` with a federated credential (OIDC). Roles: `AcrPush`
+  on the registry and `Contributor` on the container app only. The repo holds
+  only identifiers as variables (client, tenant, subscription ids).
+- **Gotcha**: GitHub now sends an OIDC subject with immutable ids
+  (`repo:<owner>@<ownerId>/<repo>@<repoId>:ref:refs/heads/main`); the first
+  deploy failed with AADSTS700213 until the federated credential used that
+  subject. Safer: a deleted and re-created repo with the same name would not match.
+- **Deployed by the pipeline**: `billtriage-api:fee9b88`, revision
+  `ca-billtriage-api--0000011`.
+- **Verified**: workflow runs green (test + deploy); triage of bill 193 on
+  Azure → credit, 2 tool calls, 3366/348 tokens; the request, the DeepSeek
+  calls, SQL calls, each tool-call log and the token log appear in
+  Application Insights.
+- **Observed**: one 503 right after a deploy that never reached the app (no
+  request in Application Insights), most likely the platform while the new
+  revision started. The agent proposed `release` once and `hold` once for the
+  leak case (bill 180): it is not deterministic, which step 6 evals would measure.
