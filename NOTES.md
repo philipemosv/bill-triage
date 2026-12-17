@@ -188,3 +188,42 @@ Azure subscription: free account ("Azure subscription 1"), region `eastus2`.
   request in Application Insights), most likely the platform while the new
   revision started. The agent proposed `release` once and `hold` once for the
   leak case (bill 180): it is not deterministic, which step 6 evals would measure.
+
+## Step 6 — 2026-12-17
+
+- **Full-text search** (`db/005_fulltext_notes.sql`): catalog `ftCaseNotes` and a
+  full-text index on `CaseNotes (Category, Note)`. Works on the free serverless
+  database (verified). `search_case_notes` now uses `FREETEXTTABLE` ranked by
+  relevance; "leaking" finds the `leak` notes (the old `LIKE` found none), and
+  "high consumption" finds the reading-error and leak-policy notes. When nothing
+  matches (for example only stopwords) it returns the latest notes.
+  The index fills asynchronously: right after creation a search returned nothing
+  for a few seconds.
+- **Eval scenarios** (`db/006_eval_scenarios.sql`): a reconnection fee with the
+  regular bill's amount and its own invoice number (unit 202), an unpaid
+  duplicate copy (unit 12), and a leak policy note (owner decision: a suspected
+  leak is held until maintenance inspects the unit).
+- **Evals** (`tests/BillTriage.Evals`): 11 cases, each run 3 times against the
+  real model and database, graded in code (action in the accepted set, exact
+  credit amount, valid answer, no tool call refused by the budget; unflagged
+  bills must not run the agent). Skipped unless `RUN_EVALS=1`, so CI spends
+  nothing. Report in `evals/results.md` (case names use unit numbers such as
+  202; the model's explanations use database ids such as unit 4). One full run ≈ 145k input and 15k
+  output tokens, about US$ 0.06–0.10 on deepseek-flash.
+- **Measured loop** (one prompt change per run):
+  | Run | Change | Passed |
+  |---|---|---|
+  | 1 | baseline | 24/29 |
+  | 2 | duplicate = same invoice number; credit only when payments exceed the bill | 26/29 |
+  | 3 | the action applies only to the bill under review | 27/29 |
+  Run 1 failures: the regular bill next to the fee was held 3/3; the unpaid
+  duplicate got an invalid credit once (refused by the C# check, so it would
+  never reach a human) and once an answer with no action.
+- **Known limitation**: bill 183 still fails 2/3. The fee's invoice suffix
+  `-RF` reads like "re-billed", and bills have no description field, so the
+  model suspects a reissue. The scenario was left as is rather than edited until
+  the eval passes. `FlagRule.PossibleDuplicate` flags same amount while the
+  prompt defines a duplicate as the same invoice number: the flag is a
+  suspicion, but the rule name is misleading.
+- **Not deployed yet**: step 6 code is committed locally; the database changes
+  are already live (the deployed API still uses the `LIKE` search until pushed).

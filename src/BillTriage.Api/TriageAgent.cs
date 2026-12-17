@@ -46,6 +46,8 @@ public sealed class TriageAgent(IChatClient chat, AgentTools tools, BillsDb db, 
           numbers are separate charges, even when the amounts match; judge each on its own.
         - Propose "credit" only when the tools show payments above the bill amount. A
           duplicate copy that has not been paid yet is "hold" (do not pay it), not "credit".
+        - Your action applies only to the bill under review. Other bills you find (for example
+          the other copy of a pair) get their own triage; do not hold this bill because of them.
         - Compare with the building and look at past case notes when they can change the answer.
         - You may call at most 8 tools in total. Then answer.
         Final answer: a JSON object with "action" (one of release, hold, credit),
