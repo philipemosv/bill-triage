@@ -126,16 +126,28 @@ public sealed class AgentTools(BillsDb db)
                  "Filter by utility and optionally by a keyword such as 'duplicate', 'leak' or 'minimum'.")]
     public async Task<object> SearchCaseNotes(
         [Description("'water' or 'electricity'")] string utility,
-        [Description("Optional keyword to look for in the category or the note text")] string? keyword = null)
+        [Description("Optional words to search for in the notes (full-text, word forms match)")] string? keyword = null)
     {
         await using var conn = db.Open();
-        var notes = await conn.QueryAsync<(string Category, string Note, string Resolution, DateTime CreatedOn)>("""
-            SELECT TOP (5) Category, Note, Resolution, CreatedOn
-            FROM dbo.CaseNotes
-            WHERE Utility = @utility
-              AND (@keyword IS NULL OR Category LIKE '%' + @keyword + '%' OR Note LIKE '%' + @keyword + '%')
-            ORDER BY CreatedOn DESC
-            """, new { utility, keyword = string.IsNullOrWhiteSpace(keyword) ? null : keyword });
+        // With a keyword: full-text search (FREETEXT matches word forms such as
+        // "leaking" -> "leak"), most relevant first. Without a keyword, or when nothing
+        // matches (for example only stopwords): the latest notes.
+        IEnumerable<(string Category, string Note, string Resolution, DateTime CreatedOn)> notes = [];
+        if (!string.IsNullOrWhiteSpace(keyword))
+            notes = await conn.QueryAsync<(string, string, string, DateTime)>("""
+                SELECT TOP (5) n.Category, n.Note, n.Resolution, n.CreatedOn
+                FROM FREETEXTTABLE(dbo.CaseNotes, (Category, Note), @keyword) ft
+                JOIN dbo.CaseNotes n ON n.Id = ft.[KEY]
+                WHERE n.Utility = @utility
+                ORDER BY ft.RANK DESC, n.CreatedOn DESC
+                """, new { utility, keyword });
+        if (!notes.Any())
+            notes = await conn.QueryAsync<(string, string, string, DateTime)>("""
+                SELECT TOP (5) Category, Note, Resolution, CreatedOn
+                FROM dbo.CaseNotes
+                WHERE Utility = @utility
+                ORDER BY CreatedOn DESC
+                """, new { utility });
 
         return notes.Select(n => new { n.Category, n.Note, n.Resolution, created = n.CreatedOn.ToString("yyyy-MM-dd") });
     }
