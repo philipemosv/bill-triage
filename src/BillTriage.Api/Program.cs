@@ -11,8 +11,15 @@ var config = builder.Configuration;
 
 // Application Insights via OpenTelemetry: requests, SQL and HTTP calls, and ILogger logs
 // (tool calls, token usage). Off when the connection string is not set (local runs, tests).
+// Traffic is tiny, so keep everything: the distro default samples 5 traces/s and drops
+// logs whose trace was not sampled.
 if (!string.IsNullOrEmpty(config["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
-    builder.Services.AddOpenTelemetry().UseAzureMonitor();
+    builder.Services.AddOpenTelemetry().UseAzureMonitor(o =>
+    {
+        o.SamplingRatio = 1.0f;
+        o.TracesPerSecond = null;
+        o.EnableTraceBasedLogsSampler = false;
+    });
 
 builder.Services.AddHealthChecks();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
