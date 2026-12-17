@@ -1,3 +1,4 @@
+using Azure.Monitor.OpenTelemetry.AspNetCore;
 using System.ClientModel;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -7,6 +8,11 @@ using OpenAI;
 
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
+
+// Application Insights via OpenTelemetry: requests, SQL and HTTP calls, and ILogger logs
+// (tool calls, token usage). Off when the connection string is not set (local runs, tests).
+if (!string.IsNullOrEmpty(config["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
+    builder.Services.AddOpenTelemetry().UseAzureMonitor();
 
 builder.Services.AddHealthChecks();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -80,7 +86,8 @@ app.MapGet("/flags", async (string? month, BillsDb db) =>
     return Results.Ok(FlagRules.Evaluate(bills, target));
 });
 
-// Runs the agent on one bill. Read-only: it returns a proposal and writes nothing.
+// Runs the agent on one bill. The agent's tools only read; the endpoint stores the
+// validated proposal so a human can decide on it. Nothing is executed here.
 app.MapPost("/bills/{id:int}/triage", async (int id, TriageAgent agent, ApprovalsDb approvals, CancellationToken ct) =>
 {
     if (string.IsNullOrEmpty(config["AI:ApiKey"]))
