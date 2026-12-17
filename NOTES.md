@@ -84,3 +84,40 @@ Azure subscription: free account ("Azure subscription 1"), region `eastus2`.
 - **Known gaps**: dates are serialized as `DateTime` (`...T00:00:00`) because
   Dapper could not map SQL `DATE` to `DateOnly` in the record constructor; no
   automated test for the authorized path (it needs the database).
+
+## Step 3 — 2026-12-17
+
+- **Model provider**: DeepSeek through its OpenAI-compatible API
+  (`AI:Endpoint` = https://api.deepseek.com, `AI:Model` = `deepseek-flash`,
+  confirmed with `GET /models`). Wired with Microsoft.Extensions.AI
+  (`IChatClient`) + Microsoft.Extensions.AI.OpenAI; switching to another
+  OpenAI-compatible provider is configuration only. Thinking mode is disabled
+  (`AI:DisableThinking`) because tool calls in thinking mode need
+  `reasoning_content` sent back, which the adapter does not do. The API key
+  was set by the owner: Container Apps secret `ai-api-key` →
+  `AI__ApiKey=secretref:ai-api-key`; locally in user-secrets.
+- **Flags** (`GET /flags`, rules in C#, no model): for Nov 2026 they return
+  exactly the planted cases — bill 180 HighConsumption (2.97x), 181 and 193
+  PossibleDuplicate, 191 and 192 RepeatedAmount. The Ipe building's +20% is
+  not flagged.
+- **Agent** (`POST /bills/{id}/triage`): four read-only tools, 8 tool calls
+  max per run, each call logged, token usage logged, JSON proposal validated
+  in code; credit amount computed in C# (payments summed in SQL, minus the
+  bill amount). Unflagged bills
+  return 422 without calling the model.
+- **Protection**: API key checked in middleware before the rate limiter;
+  triage limited to 5/minute and 50/day (in memory, one replica).
+- **Image** `billtriage-api:769256c`, revision `ca-billtriage-api--0000007`.
+- **Verified locally** (against Azure SQL and DeepSeek): 180 → release
+  (leak, water really used), 193 → credit 159.20, 192 → release (minimum
+  tariff); 3–5 tool calls and ~3.9k–6.3k input / ~0.5k–0.7k output tokens per
+  run, 3–6 s. Estimated cost ~USD 0.003 per run at DeepSeek's peak prices
+  (USD 0.30 / 1.20 per 1M input / output tokens, checked 2026-12-17).
+- **Verified on Azure**: `/health` Healthy; triage without key → 401; `/flags`
+  as above; triage of bill 193 → credit 159.20, valid, 5 tool calls.
+- **Known gaps / for step 4**: bills 181 and 193 are copies of the same
+  invoice, so approving a credit on both would double it — the ledger's
+  idempotency key must be the invoice, not the bill id. Model output is not
+  deterministic: the same bill can get a different tool path between runs.
+  13 automated tests (rules, auth, rate limit); the agent itself is tested
+  only by hand so far (eval cases are step 6).
