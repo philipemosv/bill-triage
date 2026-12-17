@@ -9,11 +9,12 @@ public class HealthTests(WebApplicationFactory<Program> factory)
     [Fact]
     public async Task Health_returns_200_Healthy()
     {
+        var ct = TestContext.Current.CancellationToken;
         var client = factory.CreateClient();
 
-        var response = await client.GetAsync("/health");
+        var response = await client.GetAsync("/health", ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("Healthy", await response.Content.ReadAsStringAsync());
+        Assert.Equal("Healthy", await response.Content.ReadAsStringAsync(ct));
     }
 }
