@@ -15,7 +15,18 @@ public sealed record BillWithPayments(Bill Bill, IReadOnlyList<Payment> Payments
 // Plain SQL with Dapper: what runs in the database is exactly what is written here.
 public sealed class BillsDb(IConfiguration config)
 {
-    private SqlConnection Open() => new(config.GetConnectionString("Sql"));
+    public SqlConnection Open() => new(config.GetConnectionString("Sql"));
+
+    public async Task<IReadOnlyList<Bill>> GetAllBillsAsync()
+    {
+        await using var db = Open();
+        var bills = await db.QueryAsync<Bill>("""
+            SELECT Id, UnitId, Utility, Provider, InvoiceNumber, PeriodMonth,
+                   Consumption, ConsumptionUnit, Amount, DueDate, ReceivedAt
+            FROM dbo.Bills
+            """);
+        return bills.AsList();
+    }
 
     // Returns null when the unit does not exist, so the endpoint can answer 404.
     public async Task<IReadOnlyList<Bill>?> GetBillsForUnitAsync(int unitId)
