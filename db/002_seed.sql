@@ -1,16 +1,17 @@
--- Fake data only. Two buildings, eight units, twelve months (Jan–Dec 2026) of
+-- Fake data only. Two buildings, eight units, twelve months (Dec 2025 – Nov 2026) of
 -- water and electricity bills. Deterministic: no RAND(), same data every run.
 --
--- Planted scenarios, all in December 2026:
+-- Planted scenarios, all in the latest month (November 2026), whose bills
+-- arrived in early December and fall due on 20 December:
 --   * Unit 102 (Aurora): water consumption about 3x its history (likely leak).
 --   * Unit 201 (Aurora): electricity bill received twice, same invoice number,
 --     and both copies were paid by auto-debit (true duplicate, paid twice).
 --   * Unit 22 (Ipe): vacant, billed the minimum tariff every month, so the
 --     amount repeats although it is legitimate.
---   * Ipe building: electricity up exactly 20% over November for every occupied
---     unit (summer), so a raw jump must be compared with the building before
+--   * Ipe building: electricity up exactly 20% over October for every occupied
+--     unit (heat wave), so a raw jump must be compared with the building before
 --     calling it an anomaly.
--- Bills up to November are paid; December bills are open, except unit 201's
+-- Bills up to October are paid; November bills are open, except unit 201's
 -- duplicated electricity bill.
 -- Runs in one transaction: a failure leaves the tables empty, so a rerun retries.
 
@@ -49,10 +50,10 @@ WITH Months AS (
 Base AS (
     SELECT
         u.Id AS UnitId, u.BuildingId, u.Residents, mo.m,
-        PeriodMonth = DATEFROMPARTS(2026, mo.m, 1),
+        PeriodMonth = DATEADD(MONTH, mo.m - 1, CAST('2025-12-01' AS DATE)),  -- m = 12 is Nov 2026
         -- deterministic jitter of -10%..+10% (water) and -8%..+8% (electricity)
         WaterJitter = ((u.Id * 7 + mo.m * 13) % 21 - 10) / 100.0,
-        -- Ipe's December reuses November's jitter so the summer jump is exactly 20%.
+        -- Ipe's latest month reuses the previous month's jitter, so the jump is exactly 20%.
         PowerJitter = ((u.Id * 11 + IIF(u.BuildingId = 2 AND mo.m = 12, 11, mo.m) * 5) % 17 - 8) / 100.0
     FROM dbo.Units u CROSS JOIN Months mo
 ),
@@ -75,7 +76,7 @@ INSERT dbo.Bills (UnitId, Utility, Provider, InvoiceNumber, PeriodMonth,
 SELECT r.UnitId, x.Utility, x.Provider,
        CONCAT(x.Prefix, '-', FORMAT(r.PeriodMonth, 'yyyyMM'), '-', FORMAT(r.UnitId, '0000')),
        r.PeriodMonth, x.Consumption, x.ConsumptionUnit, x.Amount,
-       DATEADD(DAY, 9, DATEADD(MONTH, 1, r.PeriodMonth)),
+       DATEADD(DAY, 19, DATEADD(MONTH, 1, r.PeriodMonth)),
        DATEADD(HOUR, 9, CAST(DATEADD(DAY, 2, DATEADD(MONTH, 1, r.PeriodMonth)) AS DATETIME2(0)))
 FROM Readings r
 CROSS APPLY (VALUES
@@ -86,26 +87,26 @@ CROSS APPLY (VALUES
 ) x (Utility, Provider, Prefix, Consumption, ConsumptionUnit, Amount)
 ORDER BY r.PeriodMonth, r.UnitId, x.Utility;
 
--- True duplicate: the December electricity bill of unit 201 arrives again two
+-- True duplicate: the November electricity bill of unit 201 arrives again two
 -- days later with the same invoice number and amount.
 INSERT dbo.Bills (UnitId, Utility, Provider, InvoiceNumber, PeriodMonth,
                   Consumption, ConsumptionUnit, Amount, DueDate, ReceivedAt)
 SELECT UnitId, Utility, Provider, InvoiceNumber, PeriodMonth,
        Consumption, ConsumptionUnit, Amount, DueDate, DATEADD(DAY, 2, ReceivedAt)
 FROM dbo.Bills
-WHERE UnitId = 3 AND Utility = 'electricity' AND PeriodMonth = '2026-12-01';
+WHERE UnitId = 3 AND Utility = 'electricity' AND PeriodMonth = '2026-11-01';
 
--- Everything up to November was paid in full two days before the due date.
+-- Everything up to October was paid in full two days before the due date.
 INSERT dbo.Payments (BillId, PaidOn, Amount)
 SELECT Id, DATEADD(DAY, -2, DueDate), Amount
 FROM dbo.Bills
-WHERE PeriodMonth < '2026-12-01';
+WHERE PeriodMonth < '2026-11-01';
 
--- Both copies of unit 201's December electricity bill were auto-debited.
+-- Both copies of unit 201's November electricity bill were auto-debited.
 INSERT dbo.Payments (BillId, PaidOn, Amount)
 SELECT Id, CAST(DATEADD(DAY, 1, ReceivedAt) AS DATE), Amount
 FROM dbo.Bills
-WHERE UnitId = 3 AND Utility = 'electricity' AND PeriodMonth = '2026-12-01';
+WHERE UnitId = 3 AND Utility = 'electricity' AND PeriodMonth = '2026-11-01';
 
 INSERT dbo.CaseNotes (Utility, Category, Note, Resolution, CreatedOn) VALUES
 ('water', 'leak',
@@ -121,7 +122,7 @@ INSERT dbo.CaseNotes (Utility, Category, Note, Resolution, CreatedOn) VALUES
  N'Vacant unit charged the same amount every month. This is the provider minimum tariff (10 m3), not a duplicate: invoice numbers and periods differ.',
  'release', '2026-03-09'),
 ('electricity', 'seasonal',
- N'Electricity up about 20% in December across the whole building (air conditioning in summer). Unit was in line with the building increase; no action needed.',
+ N'Electricity up about 20% in one month across the whole building (air conditioning during a heat wave). Unit was in line with the building increase; no action needed.',
  'release', '2026-01-22'),
 ('electricity', 'duplicate',
  N'Two bills with the same amount in the same month, but different invoice numbers: one was the regular bill and the other a late reconnection fee that happened to match. Not a duplicate.',
