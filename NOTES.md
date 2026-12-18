@@ -225,5 +225,6 @@ Azure subscription: free account ("Azure subscription 1"), region `eastus2`.
   the eval passes. `FlagRule.PossibleDuplicate` flags same amount while the
   prompt defines a duplicate as the same invoice number: the flag is a
   suspicion, but the rule name is misleading.
-- **Not deployed yet**: step 6 code is committed locally; the database changes
-  are already live (the deployed API still uses the `LIKE` search until pushed).
+- **Deployed by the pipeline**: `billtriage-api:ae33c57`, revision
+  `ca-billtriage-api--0000013`. Verified on Azure: triage of bill 180 → hold,
+  valid, using the full-text `search_case_notes` with keyword "leak".
